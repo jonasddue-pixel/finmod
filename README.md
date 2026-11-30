@@ -24,7 +24,7 @@ The app then updates:
 
 - the growth of 1 EUR
 - the performance measures: annualised average return, volatility, Sharpe ratio, alpha, beta, information ratio and max drawdown
-- the drawdown chart
+- the drawdown chart and the calendar-year returns
 - the current holdings
 
 The calculations are the same as in the group's notebook (`European_Dynamic_Momentum_Equity_Portfolio.ipynb`). With the default settings (15 stocks, 12-month lookback, skip the most recent month, 0 costs, start in 2015) the app reproduces the notebook's numbers.
@@ -50,6 +50,7 @@ The app opens in your browser at http://localhost:8501.
 
 - `app.py` — the app
 - `requirements.txt` — the Python packages it needs
+- `.streamlit/config.toml` — colours and font of the app
 
 ## Limitations
 

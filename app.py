@@ -1,6 +1,5 @@
 import numpy as np
 import pandas as pd
-import matplotlib.pyplot as plt
 import yfinance as yf
 import streamlit as st
 
@@ -19,6 +18,19 @@ tickers = ['ADS.DE', 'ALV.DE', 'BAS.DE', 'BAYN.DE', 'BMW.DE', 'DBK.DE', 'DB1.DE'
            'ENEL.MI', 'ENI.MI', 'RACE.MI', 'ISP.MI', 'UCG.MI',                                  # Italy
            'ABI.BR', 'ARGX.BR',                                                                 # Belgium
            'NOKIA.HE', 'NDA-FI.HE']                                                             # Finland
+
+names = {'ADS.DE': 'Adidas', 'ALV.DE': 'Allianz', 'BAS.DE': 'BASF', 'BAYN.DE': 'Bayer', 'BMW.DE': 'BMW',
+         'DBK.DE': 'Deutsche Bank', 'DB1.DE': 'Deutsche Boerse', 'DHL.DE': 'DHL Group',
+         'DTE.DE': 'Deutsche Telekom', 'IFX.DE': 'Infineon', 'MBG.DE': 'Mercedes-Benz', 'MUV2.DE': 'Munich Re',
+         'RHM.DE': 'Rheinmetall', 'SAP.DE': 'SAP', 'SIE.DE': 'Siemens', 'ENR.DE': 'Siemens Energy',
+         'AI.PA': 'Air Liquide', 'AIR.PA': 'Airbus', 'CS.PA': 'AXA', 'BNP.PA': 'BNP Paribas', 'BN.PA': 'Danone',
+         'ENGI.PA': 'Engie', 'EL.PA': 'EssilorLuxottica', 'RMS.PA': 'Hermes', 'OR.PA': "L'Oreal", 'MC.PA': 'LVMH',
+         'SAF.PA': 'Safran', 'SGO.PA': 'Saint-Gobain', 'SAN.PA': 'Sanofi', 'SU.PA': 'Schneider Electric',
+         'TTE.PA': 'TotalEnergies', 'DG.PA': 'Vinci', 'ADYEN.AS': 'Adyen', 'AD.AS': 'Ahold Delhaize',
+         'ASML.AS': 'ASML', 'INGA.AS': 'ING Group', 'PRX.AS': 'Prosus', 'BBVA.MC': 'BBVA',
+         'SAN.MC': 'Banco Santander', 'IBE.MC': 'Iberdrola', 'ITX.MC': 'Inditex', 'ENEL.MI': 'Enel',
+         'ENI.MI': 'Eni', 'RACE.MI': 'Ferrari', 'ISP.MI': 'Intesa Sanpaolo', 'UCG.MI': 'UniCredit',
+         'ABI.BR': 'AB InBev', 'ARGX.BR': 'argenx', 'NOKIA.HE': 'Nokia', 'NDA-FI.HE': 'Nordea'}
 
 
 @st.cache_data(show_spinner="Downloading prices and the risk-free rate...")
@@ -103,20 +115,28 @@ def run_backtest(prices, rf_monthly, top_n, lookback, skip, cost, start_year):
     return returns, wealth, drawdown, table, current, last_date, turnover, missing
 
 
-# ---- page ----------------------------------------------------------------
-st.set_page_config(page_title='European Dynamic Momentum Equity Portfolio', layout='wide')
-st.title('European Dynamic Momentum Equity Portfolio')
-st.write('Each month-end, buy the EURO STOXX 50 stocks with the strongest past returns, equally weighted, '
-         'and hold them for one month. Change the assumptions on the left to see how the result compares '
-         'with the EURO STOXX 50.')
 
-st.sidebar.header('Assumptions')
-top_n = st.sidebar.slider('Number of stocks held', 5, 25, 15)
-lookback = st.sidebar.selectbox('Momentum lookback (months)', [6, 9, 12], index=2)
-skip_last = st.sidebar.checkbox('Skip the most recent month', value=True)
-cost_bps = st.sidebar.slider('Transaction cost (basis points per euro traded)', 0, 50, 0, step=5)
-start_year = st.sidebar.slider('First year of the backtest', 2012, 2022, 2015)
-st.sidebar.caption('Defaults (15 stocks, 12 months, skip, 0 bps, 2015) reproduce the notebook.')
+# ---- page ----------------------------------------------------------------
+st.set_page_config(page_title='European Dynamic Momentum Portfolio', page_icon='📈', layout='wide')
+
+st.title('European Dynamic Momentum Equity Portfolio')
+st.markdown('A rules-based strategy that holds the **strongest EURO STOXX 50 stocks** of the past year, '
+            'equally weighted and rebalanced every month. Adjust the assumptions in the sidebar to see how '
+            'the strategy would have performed against the EURO STOXX 50.')
+
+with st.sidebar:
+    st.header('Assumptions')
+    top_n = st.slider('Number of stocks held', 5, 25, 15,
+                      help='The portfolio buys this many top-ranked stocks, each with weight 1/N.')
+    lookback = st.selectbox('Momentum lookback (months)', [6, 9, 12], index=2,
+                            help='How many past monthly returns the ranking is based on.')
+    skip_last = st.checkbox('Skip the most recent month', value=True,
+                            help='Standard in momentum research: the latest month tends to reverse.')
+    cost_bps = st.slider('Transaction cost (bps per euro traded)', 0, 50, 0, step=5,
+                         help='1 bp = 0.01%. Charged on the change in target weights each month.')
+    start_year = st.slider('First year of the backtest', 2012, 2022, 2015)
+    st.divider()
+    st.caption('The defaults (15 stocks, 12 months, skip, 0 bps, 2015) reproduce the group notebook.')
 
 prices, rf_monthly = load_data()
 returns, wealth, drawdown, table, current, last_date, turnover, missing = run_backtest(
@@ -125,29 +145,73 @@ returns, wealth, drawdown, table, current, last_date, turnover, missing = run_ba
 if missing > 0:
     st.warning(f'{missing} held positions have a missing monthly return in the data.')
 
-st.subheader(f'Growth of 1 EUR, {returns.index[0]:%b %Y} - {returns.index[-1]:%b %Y}')
-fig, ax = plt.subplots(figsize=(10, 4.5))
-wealth.plot(ax=ax, color=['#257de0', '#f47230'], linewidth=2)
-ax.set_ylabel('Value of 1 EUR')
-ax.grid(True, alpha=0.3)
-st.pyplot(fig)
+ptf, bench = 'Portfolio', 'EURO STOXX 50'
+colors = ['#257de0', '#f47230']
 
-col1, col2 = st.columns(2)
-with col1:
+# ---- headline numbers ------------------------------------------------------
+st.caption(f'Backtest {returns.index[0]:%b %Y} – {returns.index[-1]:%b %Y} · monthly data · '
+           f'differences shown against the EURO STOXX 50')
+k1, k2, k3, k4, k5 = st.columns(5)
+k1.metric('Value of 1 EUR', f"€{table.loc['Final value of 1 EUR', ptf]:.2f}",
+          f"{table.loc['Final value of 1 EUR', ptf] - table.loc['Final value of 1 EUR', bench]:+.2f}")
+k2.metric('Annualised return', f"{table.loc['Annualised avg. return', ptf]:.1%}",
+          f"{table.loc['Annualised avg. return', ptf] - table.loc['Annualised avg. return', bench]:+.1%}")
+k3.metric('Sharpe ratio', f"{table.loc['Sharpe ratio', ptf]:.2f}",
+          f"{table.loc['Sharpe ratio', ptf] - table.loc['Sharpe ratio', bench]:+.2f}")
+k4.metric('Max drawdown', f"{table.loc['Max drawdown', ptf]:.1%}",
+          f"{table.loc['Max drawdown', ptf] - table.loc['Max drawdown', bench]:+.1%}", delta_color='inverse')
+k5.metric('Alpha (annualised)', f"{table.loc['Alpha (annualised)', ptf]:.1%}",
+          help=f"Return not explained by market exposure. Beta = {table.loc['Beta', ptf]:.2f}.")
+
+tab1, tab2, tab3, tab4 = st.tabs(['Performance', 'Risk', 'Current portfolio', 'Method'])
+
+with tab1:
+    st.subheader('Growth of 1 EUR')
+    st.line_chart(wealth, color=colors, y_label='Value of 1 EUR')
     st.subheader('Performance measures')
-    st.dataframe(table.round(3))
-    st.caption(f'Monthly data. Sharpe, alpha and IR use excess returns over the ECB deposit facility rate. '
-               f'Beta is not annualised. Average monthly turnover: {turnover:.0%} of the portfolio.')
-with col2:
+    display = pd.DataFrame(index=table.index, columns=table.columns, dtype=object)
+    for row in table.index:
+        for col in table.columns:
+            value = table.loc[row, col]
+            if pd.isna(value):
+                display.loc[row, col] = '–'
+            elif row in ['Annualised avg. return', 'Volatility', 'Max drawdown', 'Alpha (annualised)']:
+                display.loc[row, col] = f'{value:.2%}'
+            else:
+                display.loc[row, col] = f'{value:.2f}'
+    st.dataframe(display, width='stretch')
+    st.caption(f'Sharpe ratio, alpha and information ratio use excess returns over the ECB deposit facility '
+               f'rate. Beta is not annualised. Average monthly turnover: {turnover:.0%} of the portfolio.')
+
+with tab2:
     st.subheader('Drawdown from previous peak')
-    fig2, ax2 = plt.subplots(figsize=(6, 4))
-    (-drawdown).plot(ax=ax2, color=['#257de0', '#f47230'], linewidth=2)
-    ax2.grid(True, alpha=0.3)
-    st.pyplot(fig2)
+    st.line_chart(-drawdown * 100, color=colors, y_label='Drawdown (%)')
+    st.subheader('Calendar-year returns (%)')
+    annual = (1 + returns).groupby(returns.index.year).prod() - 1
+    annual.index = annual.index.astype(str)
+    st.bar_chart(annual * 100, color=colors, stack=False, y_label='Return (%)')
 
-st.subheader(f'Current portfolio (formed {last_date:%d %b %Y})')
-st.dataframe(current.round(3))
+with tab3:
+    st.subheader(f'Holdings formed {last_date:%d %b %Y}')
+    holdings = pd.DataFrame({'Company': [names.get(t, t) for t in current.index],
+                             f'{lookback}-month momentum': [f'{m:.1%}' for m in current['Momentum']],
+                             'Weight': [f'{w:.2%}' for w in current['Weight']]}, index=current.index)
+    holdings.index.name = 'Ticker'
+    st.dataframe(holdings, width='stretch', height=35 * (len(holdings) + 1) + 3)
 
-st.caption('Universe: current EURO STOXX 50 constituents (survivorship bias). Benchmark: EXW1.DE, a '
-           'dividend-adjusted EURO STOXX 50 ETF. Data: Yahoo Finance and FRED. Past performance does not '
-           'guarantee future results.')
+with tab4:
+    st.markdown(f'''
+**Rule.** At each month-end, rank the EURO STOXX 50 stocks by their return over the lookback period
+(optionally skipping the most recent month). Buy the top N with equal weights and hold them for one month.
+The portfolio is formed at month-end *t* and earns the return of month *t+1*, so there is no look-ahead bias.
+
+**Data.** Prices adjusted for dividends and splits come from Yahoo Finance (`yfinance`). The benchmark is
+`EXW1.DE`, an ETF that tracks the EURO STOXX 50 and includes dividends. The risk-free rate is the ECB deposit
+facility rate (FRED `ECBDFR`), averaged over each month and divided by 12.
+
+**Limitations.**
+- **Survivorship bias.** The universe is today's index constituents.
+- **Costs.** They are charged on the change in target weights, which is a simplification.
+- **No taxes.** Taxes are not modelled.
+- **Not investment advice.** Past performance does not guarantee future results.
+''')
