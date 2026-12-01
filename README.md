@@ -10,7 +10,9 @@ The app backtests a monthly momentum strategy on the EURO STOXX 50:
 
 1. At each month-end, it ranks the stocks by their past return.
 2. It buys the strongest stocks with equal weights and holds them for one month.
-3. It compares the result with the EURO STOXX 50.
+3. It compares the result with the EURO STOXX 50, and with an equal-weighted portfolio of all 50 stocks.
+   That second comparison separates the effect of the momentum rule from the effect of using today's
+   stock list (survivorship bias).
 
 You can change these assumptions:
 
@@ -55,6 +57,6 @@ The app opens in your browser at http://localhost:8501.
 ## Limitations
 
 - **Survivorship bias.** The universe is the current index constituents.
-- **Costs.** Transaction costs are charged on the change in target weights, which is a simplification.
+- **Costs.** Transaction costs are charged on the change in target weights for both strategies, which is a simplification.
 - **No taxes.** Taxes are not modelled.
 - **Not investment advice.** Past performance does not guarantee future results.

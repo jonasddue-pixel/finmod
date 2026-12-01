@@ -78,8 +78,17 @@ def run_backtest(prices, rf_monthly, top_n, lookback, skip, cost, start_year):
     traded.iloc[0] = 1.0
     portfolio_returns = portfolio_returns - cost * traded.shift(1).loc[holding_dates]
 
+    # comparison: equal weights on every stock with a price (same list, no momentum selection)
+    weights_ew = stock_prices.loc[formation_dates].notna().astype(float)
+    weights_ew = weights_ew.div(weights_ew.sum(axis=1), axis=0)
+    ew_returns = (weights_ew.shift(1).loc[holding_dates] * held_returns).sum(axis=1)
+    traded_ew = weights_ew.diff().abs().sum(axis=1)
+    traded_ew.iloc[0] = 1.0
+    ew_returns = ew_returns - cost * traded_ew.shift(1).loc[holding_dates]
+
     rf = rf_monthly.reindex(holding_dates)
     returns = pd.DataFrame({'Portfolio': portfolio_returns,
+                            'Equal-weight 50': ew_returns,
                             'EURO STOXX 50': bench_returns.loc[holding_dates]})
 
     # cumulative performance (notebook Section 6)
@@ -89,10 +98,7 @@ def run_backtest(prices, rf_monthly, top_n, lookback, skip, cost, start_year):
 
     # performance measures (notebook Section 7)
     excess = returns.sub(rf, axis=0)
-    active = returns['Portfolio'] - returns['EURO STOXX 50']
     drawdown = (wealth.cummax() - wealth) / wealth.cummax()
-    beta = excess['Portfolio'].cov(excess['EURO STOXX 50']) / excess['EURO STOXX 50'].var()
-    alpha = excess['Portfolio'].mean() - beta * excess['EURO STOXX 50'].mean()
 
     table = pd.DataFrame({
         'Final value of 1 EUR': wealth.iloc[-1],
@@ -101,9 +107,14 @@ def run_backtest(prices, rf_monthly, top_n, lookback, skip, cost, start_year):
         'Sharpe ratio': np.sqrt(12) * excess.mean() / excess.std(),
         'Max drawdown': drawdown.max(),
     }).T
-    table.loc['Alpha (annualised)'] = [12 * alpha, np.nan]
-    table.loc['Beta'] = [beta, 1.0]
-    table.loc['Information ratio'] = [np.sqrt(12) * active.mean() / active.std(), np.nan]
+    for name in ['Portfolio', 'Equal-weight 50']:
+        beta = excess[name].cov(excess['EURO STOXX 50']) / excess['EURO STOXX 50'].var()
+        alpha = excess[name].mean() - beta * excess['EURO STOXX 50'].mean()
+        active = returns[name] - returns['EURO STOXX 50']
+        table.loc['Alpha (annualised)', name] = 12 * alpha
+        table.loc['Beta', name] = beta
+        table.loc['Information ratio', name] = np.sqrt(12) * active.mean() / active.std()
+    table.loc['Beta', 'EURO STOXX 50'] = 1.0
 
     # current portfolio (notebook Section 8)
     last_date = weights.index[-1]
@@ -146,7 +157,7 @@ if missing > 0:
     st.warning(f'{missing} held positions have a missing monthly return in the data.')
 
 ptf, bench = 'Portfolio', 'EURO STOXX 50'
-colors = ['#257de0', '#f47230']
+colors = ['#257de0', '#00b894', '#f47230']    # portfolio, equal-weight 50, benchmark
 
 # ---- headline numbers ------------------------------------------------------
 st.caption(f'Backtest {returns.index[0]:%b %Y} – {returns.index[-1]:%b %Y} · monthly data · '
@@ -209,9 +220,17 @@ The portfolio is formed at month-end *t* and earns the return of month *t+1*, so
 `EXW1.DE`, an ETF that tracks the EURO STOXX 50 and includes dividends. The risk-free rate is the ECB deposit
 facility rate (FRED `ECBDFR`), averaged over each month and divided by 12.
 
+**Equal-weight 50.** A comparison portfolio that holds every stock in the same list with equal weights,
+rebalanced monthly.
+- **Equal-weight 50 vs. EURO STOXX 50** shows how much a backtest on today's stocks gains from the stock list
+  alone (survivorship bias, plus equal instead of market-cap weighting).
+- **Momentum vs. Equal-weight 50** shows what the momentum selection adds on top of that.
+
 **Limitations.**
-- **Survivorship bias.** The universe is today's index constituents.
-- **Costs.** They are charged on the change in target weights, which is a simplification.
+- **Survivorship bias.** The universe is today's index constituents. The Equal-weight 50 comparison shows the
+  size of this effect but does not remove it.
+- **Costs.** They are charged on the change in target weights, for both strategies. This is a simplification
+  that ignores the trading needed to rebalance weights that drift with prices.
 - **No taxes.** Taxes are not modelled.
 - **Not investment advice.** Past performance does not guarantee future results.
 ''')
