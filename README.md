@@ -2,7 +2,7 @@
 
 2270 Financial Modeling, Nova SBE — group assignment (optional application).
 
-**Live app:** [paste the Streamlit URL here]
+**Live app:** https://finmod-g7jlhqkmfrz2kjquhxyabb.streamlit.app/
 
 ## What the app does
 
