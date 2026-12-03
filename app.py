@@ -2,6 +2,7 @@ import numpy as np
 import pandas as pd
 import yfinance as yf
 import streamlit as st
+import altair as alt
 
 # ---- fixed inputs: identical to the notebook -----------------------------
 start_date = '2010-01-01'
@@ -31,6 +32,23 @@ names = {'ADS.DE': 'Adidas', 'ALV.DE': 'Allianz', 'BAS.DE': 'BASF', 'BAYN.DE': '
          'SAN.MC': 'Banco Santander', 'IBE.MC': 'Iberdrola', 'ITX.MC': 'Inditex', 'ENEL.MI': 'Enel',
          'ENI.MI': 'Eni', 'RACE.MI': 'Ferrari', 'ISP.MI': 'Intesa Sanpaolo', 'UCG.MI': 'UniCredit',
          'ABI.BR': 'AB InBev', 'ARGX.BR': 'argenx', 'NOKIA.HE': 'Nokia', 'NDA-FI.HE': 'Nordea'}
+
+
+sectors = {'ADS.DE': 'Consumer goods', 'ALV.DE': 'Insurance', 'BAS.DE': 'Chemicals', 'BAYN.DE': 'Health care',
+           'BMW.DE': 'Autos', 'DBK.DE': 'Banks', 'DB1.DE': 'Financial services', 'DHL.DE': 'Industrials',
+           'DTE.DE': 'Telecom', 'IFX.DE': 'Technology', 'MBG.DE': 'Autos', 'MUV2.DE': 'Insurance',
+           'RHM.DE': 'Industrials', 'SAP.DE': 'Technology', 'SIE.DE': 'Industrials', 'ENR.DE': 'Industrials',
+           'AI.PA': 'Chemicals', 'AIR.PA': 'Industrials', 'CS.PA': 'Insurance', 'BNP.PA': 'Banks',
+           'BN.PA': 'Consumer staples', 'ENGI.PA': 'Utilities', 'EL.PA': 'Health care', 'RMS.PA': 'Consumer goods',
+           'OR.PA': 'Consumer staples', 'MC.PA': 'Consumer goods', 'SAF.PA': 'Industrials', 'SGO.PA': 'Industrials',
+           'SAN.PA': 'Health care', 'SU.PA': 'Industrials', 'TTE.PA': 'Energy', 'DG.PA': 'Industrials',
+           'ADYEN.AS': 'Financial services', 'AD.AS': 'Consumer staples', 'ASML.AS': 'Technology',
+           'INGA.AS': 'Banks', 'PRX.AS': 'Technology', 'BBVA.MC': 'Banks', 'SAN.MC': 'Banks',
+           'IBE.MC': 'Utilities', 'ITX.MC': 'Consumer goods', 'ENEL.MI': 'Utilities', 'ENI.MI': 'Energy',
+           'RACE.MI': 'Autos', 'ISP.MI': 'Banks', 'UCG.MI': 'Banks', 'ABI.BR': 'Consumer staples',
+           'ARGX.BR': 'Health care', 'NOKIA.HE': 'Technology', 'NDA-FI.HE': 'Banks'}
+countries = {'DE': 'Germany', 'PA': 'France', 'AS': 'Netherlands', 'MC': 'Spain', 'MI': 'Italy',
+             'BR': 'Belgium', 'HE': 'Finland'}
 
 
 @st.cache_data(show_spinner="Downloading prices and the risk-free rate...")
@@ -123,7 +141,39 @@ def run_backtest(prices, rf_monthly, top_n, lookback, skip, cost, start_year):
                             'Weight': weights.loc[last_date, holdings]}).sort_values('Momentum', ascending=False)
 
     turnover = traded.iloc[1:].mean() / 2     # average share of the portfolio replaced per month
-    return returns, wealth, drawdown, table, current, last_date, turnover, missing
+    return {'returns': returns, 'wealth': wealth, 'drawdown': drawdown, 'table': table, 'excess': excess,
+            'rf': rf, 'current': current, 'last_date': last_date, 'turnover': turnover, 'missing': missing,
+            'held_weights': held_weights, 'stocks': stocks}
+
+
+def ols_alpha(y, x):
+    # same regression as notebook Section 11: excess return on benchmark excess return
+    X = np.column_stack([np.ones(len(x)), x])
+    coef, *_ = np.linalg.lstsq(X, y, rcond=None)
+    resid = y - X @ coef
+    se = np.sqrt(np.diag(resid @ resid / (len(y) - 2) * np.linalg.inv(X.T @ X)))
+    return 12 * coef[0], coef[1], coef[0] / se[0], 1 - resid.var() / y.var()
+
+
+@st.cache_data(show_spinner='Running the robustness and cost checks...')
+def robustness(prices, rf_monthly, skip, cost, start_year):
+    # notebook Section 12: Sharpe ratio for 5-25 stocks and 6/9/12-month lookbacks
+    grid = pd.DataFrame({f'{L} months': {n: run_backtest(prices, rf_monthly, n, L, skip, cost, start_year)
+                                             ['table'].loc['Sharpe ratio', 'Portfolio']
+                                         for n in [5, 10, 15, 20, 25]}
+                         for L in [6, 9, 12]})
+    grid.index.name = 'Number of stocks'
+    return grid
+
+
+@st.cache_data(show_spinner=False)
+def cost_table(prices, rf_monthly, top_n, lookback, skip, start_year):
+    # notebook Section 10: the portfolio at 0, 10, 20 and 50 bps per euro traded
+    rows = ['Final value of 1 EUR', 'Annualised avg. return', 'Sharpe ratio', 'Alpha (annualised)',
+            'Information ratio']
+    return pd.DataFrame({f'{bps} bps': run_backtest(prices, rf_monthly, top_n, lookback, skip, bps / 10000,
+                                                    start_year)['table'].loc[rows, 'Portfolio']
+                         for bps in [0, 10, 20, 50]})
 
 
 
@@ -150,8 +200,11 @@ with st.sidebar:
     st.caption('The defaults (15 stocks, 12 months, skip, 0 bps, 2015) reproduce the group notebook.')
 
 prices, rf_monthly = load_data()
-returns, wealth, drawdown, table, current, last_date, turnover, missing = run_backtest(
-    prices, rf_monthly, top_n, lookback, 1 if skip_last else 0, cost_bps / 10000, start_year)
+skip = 1 if skip_last else 0
+result = run_backtest(prices, rf_monthly, top_n, lookback, skip, cost_bps / 10000, start_year)
+returns, wealth, drawdown, table = result['returns'], result['wealth'], result['drawdown'], result['table']
+excess, rf, current, last_date = result['excess'], result['rf'], result['current'], result['last_date']
+turnover, missing, held_weights = result['turnover'], result['missing'], result['held_weights']
 
 if missing > 0:
     st.warning(f'{missing} held positions have a missing monthly return in the data.')
@@ -174,11 +227,20 @@ k4.metric('Max drawdown', f"{table.loc['Max drawdown', ptf]:.1%}",
 k5.metric('Alpha (annualised)', f"{table.loc['Alpha (annualised)', ptf]:.1%}",
           help=f"Return not explained by market exposure. Beta = {table.loc['Beta', ptf]:.2f}.")
 
-tab1, tab2, tab3, tab4 = st.tabs(['Performance', 'Risk', 'Current portfolio', 'Method'])
+tab1, tab2, tab3, tab4, tab5 = st.tabs(['Performance', 'Risk', 'Current portfolio', 'Statistics', 'Method'])
 
 with tab1:
     st.subheader('Growth of 1 EUR')
-    st.line_chart(wealth, color=colors, y_label='Value of 1 EUR')
+    log_scale = st.toggle('Logarithmic scale', value=True,
+                          help='On a log scale, equal percentage gains look equally large.')
+    chart_data = wealth.reset_index(names='Date').melt('Date', var_name='Series', value_name='Value of 1 EUR')
+    growth_chart = alt.Chart(chart_data).mark_line(strokeWidth=2).encode(
+        x=alt.X('Date:T', title=None),
+        y=alt.Y('Value of 1 EUR:Q', scale=alt.Scale(type='log' if log_scale else 'linear')),
+        color=alt.Color('Series:N', scale=alt.Scale(domain=list(wealth.columns), range=colors),
+                        legend=alt.Legend(orient='bottom', title=None)),
+        tooltip=['Date:T', 'Series:N', alt.Tooltip('Value of 1 EUR:Q', format='.2f')])
+    st.altair_chart(growth_chart, width='stretch')
     st.subheader('Performance measures')
     display = pd.DataFrame(index=table.index, columns=table.columns, dtype=object)
     for row in table.index:
@@ -201,16 +263,76 @@ with tab2:
     annual = (1 + returns).groupby(returns.index.year).prod() - 1
     annual.index = annual.index.astype(str)
     st.bar_chart(annual * 100, color=colors, stack=False, y_label='Return (%)')
+    if returns.index[-1].month < 12:
+        st.caption(f'{returns.index[-1].year} covers January to {returns.index[-1]:%B} only.')
+    with st.expander('Show as table'):
+        st.dataframe((annual * 100).round(1), width='stretch')
 
 with tab3:
     st.subheader(f'Holdings formed {last_date:%d %b %Y}')
     holdings = pd.DataFrame({'Company': [names.get(t, t) for t in current.index],
+                             'Country': [countries[t.split('.')[-1]] for t in current.index],
+                             'Sector': [sectors.get(t, '') for t in current.index],
                              f'{lookback}-month momentum': [f'{m:.1%}' for m in current['Momentum']],
                              'Weight': [f'{w:.2%}' for w in current['Weight']]}, index=current.index)
     holdings.index.name = 'Ticker'
     st.dataframe(holdings, width='stretch', height=35 * (len(holdings) + 1) + 3)
+    c1, c2 = st.columns(2)
+    with c1:
+        st.markdown('**Holdings by sector**')
+        st.bar_chart(holdings['Sector'].value_counts(), color=colors[0], horizontal=True, x_label='Stocks')
+    with c2:
+        st.markdown('**Holdings by country**')
+        st.bar_chart(holdings['Country'].value_counts(), color=colors[0], horizontal=True, x_label='Stocks')
 
 with tab4:
+    st.subheader('Active return and alpha')
+    st.markdown('Each column compares one portfolio with a benchmark. **Momentum vs. Equal-weight 50** isolates '
+                'what the momentum selection adds, because both portfolios pick from the same list of stocks. '
+                'A t-statistic of alpha above about 2 means the alpha is statistically different from zero.')
+    extra = {}
+    for name, ref in [('Portfolio', 'EURO STOXX 50'), ('Equal-weight 50', 'EURO STOXX 50'),
+                      ('Portfolio', 'Equal-weight 50')]:
+        a, b, t, r2 = ols_alpha(excess[name].values, excess[ref].values)
+        active = returns[name] - returns[ref]
+        extra[f'{name} vs. {ref}'] = {'Active return (annualised)': f'{12 * active.mean():.2%}',
+                                      'Tracking error': f'{np.sqrt(12) * active.std():.2%}',
+                                      'Information ratio': f'{np.sqrt(12) * active.mean() / active.std():.2f}',
+                                      'Alpha (annualised)': f'{a:.2%}', 'Beta': f'{b:.2f}',
+                                      't-stat of alpha': f'{t:.2f}', 'R-squared': f'{r2:.2f}'}
+    st.dataframe(pd.DataFrame(extra), width='stretch')
+
+    up, down = returns[bench] > 0, returns[bench] <= 0
+    months_held = (held_weights > 0).sum()
+    m1, m2, m3, m4 = st.columns(4)
+    m1.metric('Months beating the index', f"{(returns[ptf] > returns[bench]).mean():.0%}")
+    m2.metric('Up-market capture', f"{returns.loc[up, ptf].mean() / returns.loc[up, bench].mean():.0%}",
+              help='Average portfolio return in months the index rose, relative to the index.')
+    m3.metric('Down-market capture', f"{returns.loc[down, ptf].mean() / returns.loc[down, bench].mean():.0%}",
+              help='Average portfolio return in months the index fell, relative to the index. Lower is better.')
+    m4.metric('Worst month', f"{returns[ptf].min():.1%}", f"{returns[ptf].idxmin():%b %Y}", delta_color='off')
+    st.caption(f"Stocks ever held: {(months_held > 0).sum()} of {len(result['stocks'])}. Risk-free rate over the "
+               f"period: {12 * rf.min():.2%} to {12 * rf.max():.2%} a year, average {12 * rf.mean():.2%}.")
+
+    st.subheader('Transaction costs')
+    st.markdown(f'Average monthly turnover is **{turnover:.1%}** of the portfolio (about '
+                f'{turnover * top_n:.1f} of {top_n} stocks replaced each month). The portfolio at different costs '
+                'per euro traded:')
+    costs = cost_table(prices, rf_monthly, top_n, lookback, skip, start_year)
+    costs_display = costs.copy().astype(object)
+    for row in costs.index:
+        fmt = '{:.2f}' if row in ['Final value of 1 EUR', 'Sharpe ratio', 'Information ratio'] else '{:.2%}'
+        costs_display.loc[row] = [fmt.format(v) for v in costs.loc[row]]
+    st.dataframe(costs_display, width='stretch')
+
+    st.subheader('Robustness: number of stocks and lookback')
+    st.markdown(f'Sharpe ratio of the momentum portfolio for other settings, with the same sample, cost and '
+                f'skip setting as in the sidebar. For comparison: EURO STOXX 50 '
+                f"{table.loc['Sharpe ratio', bench]:.2f}, Equal-weight 50 {table.loc['Sharpe ratio', 'Equal-weight 50']:.2f}.")
+    grid = robustness(prices, rf_monthly, skip, cost_bps / 10000, start_year)
+    st.dataframe(grid.round(2), width='stretch')
+
+with tab5:
     st.markdown(f'''
 **Rule.** At each month-end, rank the EURO STOXX 50 stocks by their return over the lookback period
 (optionally skipping the most recent month). Buy the top N with equal weights and hold them for one month.

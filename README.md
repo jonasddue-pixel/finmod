@@ -2,7 +2,7 @@
 
 2270 Financial Modeling, Nova SBE — group assignment (optional application).
 
-**Live app:** https://finmod-g7jlhqkmfrz2kjquhxyabb.streamlit.app/
+**Live app:** [paste the Streamlit URL here]
 
 ## What the app does
 
@@ -27,7 +27,10 @@ The app then updates:
 - the growth of 1 EUR
 - the performance measures: annualised average return, volatility, Sharpe ratio, alpha, beta, information ratio and max drawdown
 - the drawdown chart and the calendar-year returns
-- the current holdings
+- the current holdings with their country and sector
+- extra statistics: tracking error, the t-statistic of alpha, momentum measured against the equal-weight
+  portfolio, up- and down-market capture, turnover, results at 0–50 bps transaction costs, and a robustness
+  grid of Sharpe ratios for 5–25 stocks and 6/9/12-month lookbacks
 
 The calculations are the same as in the group's notebook (`European_Dynamic_Momentum_Equity_Portfolio.ipynb`). With the default settings (15 stocks, 12-month lookback, skip the most recent month, 0 costs, start in 2015) the app reproduces the notebook's numbers.
 
