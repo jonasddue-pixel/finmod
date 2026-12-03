@@ -2,7 +2,7 @@
 
 2270 Financial Modeling, Nova SBE — group assignment (optional application).
 
-**Live app:** [paste the Streamlit URL here]
+**Live app:** https://finmod-g7jlhqkmfrz2kjquhxyabb.streamlit.app/
 
 ## What the app does
 
@@ -41,15 +41,6 @@ All data is downloaded through APIs when the app starts. No data files are used.
 - **Stock and benchmark prices:** Yahoo Finance, via `yfinance`, adjusted for dividends and splits. The benchmark is `EXW1.DE`, an ETF that tracks the EURO STOXX 50.
 - **Risk-free rate:** the ECB deposit facility rate, series `ECBDFR`, from FRED.
 - **Sample:** January 2010 to October 2026.
-
-## Run it locally
-
-```
-pip install -r requirements.txt
-streamlit run app.py
-```
-
-The app opens in your browser at http://localhost:8501.
 
 ## Files
 
